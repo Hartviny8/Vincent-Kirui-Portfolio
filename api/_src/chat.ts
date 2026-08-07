@@ -1,15 +1,17 @@
 /**
- * Vercel serverless function: POST /api/chat
+ * Source for the /api/chat serverless function.
  *
- * The Gemini API key stays server-side and is never exposed to the browser.
- * The system prompt is generated from src/data/portfolioData.ts, so the
- * assistant cannot describe anything that isn't also visible on the page.
+ * NOT deployed directly — `npm run build:api` bundles this into `api/chat.js`
+ * as a self-contained ESM module. See api/_src/health.ts for why.
+ *
+ * The Gemini API key is read ONLY from process.env on the server and is never
+ * sent to, or referenced by, the browser bundle.
  */
 
 import { GoogleGenAI } from '@google/genai';
-import { buildSystemInstruction, fallbackResponse } from '../src/data/assistantContext';
+import { buildSystemInstruction, fallbackResponse } from '../../src/data/assistantContext';
 
-/** Set GEMINI_MODEL in your Vercel env vars to pin a different model. */
+/** Set GEMINI_MODEL in Vercel env vars to pin a different model. */
 const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
 /** Guards against someone scripting the endpoint to burn the API quota. */
@@ -21,7 +23,9 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
-  const { message } = req.body || {};
+  // Vercel parses JSON bodies automatically, but guard against a raw string.
+  const body = typeof req.body === 'string' ? safeParse(req.body) : req.body;
+  const message = body?.message;
 
   if (!message || typeof message !== 'string' || !message.trim()) {
     res.status(400).json({ error: 'Message is required' });
@@ -58,5 +62,13 @@ export default async function handler(req: any, res: any) {
   } catch (err: any) {
     console.error('Gemini API error:', err?.message || err);
     res.status(200).json({ reply: fallbackResponse(message), mode: 'fallback' });
+  }
+}
+
+function safeParse(raw: string) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
   }
 }

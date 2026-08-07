@@ -22,9 +22,11 @@ The AI assistant works **without** an API key — it falls back to answering fro
 | Script | What it does |
 |---|---|
 | `npm run dev` | Express + Vite dev server on port 3000 (serves the site and `/api/*`) |
-| `npm run build` | Production build into `dist/` — this is what Vercel runs |
+| `npm run build` | Full production build: `vite build` → `dist/`, then `build:api` |
+| `npm run build:api` | Bundles `api/_src/*.ts` into self-contained `api/*.js` functions |
+| `npm run typecheck` | TypeScript type-check (`tsc --noEmit`) |
 | `npm run preview` | Preview the production build locally |
-| `npm run lint` | TypeScript type-check (`tsc --noEmit`) |
+| `npm run lint` | Alias of `typecheck` |
 | `npm run build:server` | Build + bundle the Express server, for self-hosting instead of Vercel |
 | `npm start` | Run the self-hosted server bundle (requires `build:server` first) |
 
@@ -73,7 +75,25 @@ Search the codebase for `REPLACE ME`. As of this release:
    - `GEMINI_MODEL` *(optional)* — defaults to `gemini-2.5-flash`
 5. Deploy.
 
-`api/chat.ts` and `api/health.ts` deploy automatically as serverless functions.
+### How the serverless functions are built
+
+Vercel transpiles `api/*.ts` **without bundling**. Because `package.json` sets
+`"type": "module"`, the emitted `.js` is ESM — and Node's ESM resolver does no
+extension guessing, so an extensionless import such as `../src/data/portfolioData`
+fails at runtime with `ERR_MODULE_NOT_FOUND`.
+
+So the handlers are authored in `api/_src/*.ts` and bundled by `npm run build:api`
+into self-contained `api/*.js`. The portfolio data is **inlined** at build time,
+leaving no cross-directory imports to resolve. `@google/genai` stays external and
+is installed from `dependencies` at runtime.
+
+`src/data/portfolioData.ts` remains the single source of truth — edit it and both
+the website and the API pick the change up on the next build.
+
+The generated `api/chat.js` and `api/health.js` **are committed**, so the functions
+exist even before the build runs; `buildCommand` regenerates them on every deploy.
+After editing `api/_src/`, run `npm run build:api` and commit the result.
+
 `server.ts` is **local development only** and is not used in production.
 
 After the first deploy, update the two `og:` tags in `index.html` to absolute
@@ -84,7 +104,10 @@ URLs so LinkedIn and WhatsApp render link previews correctly.
 ## Project structure
 
 ```
-api/                     Vercel serverless functions (chat, health)
+api/
+  _src/                  Handler SOURCE (TypeScript). Underscore = not a route.
+  chat.js                Generated bundle — deployed as /api/chat
+  health.js              Generated bundle — deployed as /api/health
 public/
   images/                Images — served as-is, safe in production builds
   favicon.svg
